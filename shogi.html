@@ -915,6 +915,48 @@ function moveValue(m,ms){
     revertMove(m,info);
   }
 }
+// Beginner opening guide (static rook, boat castle), written from sente's side as [from, to, reason, condition].
+// Gote uses the point-mirrored squares (80 - index). Earlier entries have priority.
+const BOOK=[
+  [56,47,'角の通り道を開けます'],
+  [64,56,'相手が伸ばしてきた飛車先の歩を、角で守ります',37],
+  [61,52,'飛車の前の歩を伸ばして、攻めの準備をします'],
+  [52,43,'飛車先の歩をさらに伸ばします'],
+  [78,68,'右の銀を中央へ使い始めます'],
+  [76,66,'玉を飛車から遠ざけて、守りを固め始めます'],
+  [66,65,'玉をさらに端の方へ寄せます'],
+  [77,67,'金を玉に近づけて「舟囲い」を作ります'],
+  [54,45,'端の歩を突いて、玉の逃げ道を広げます']
+];
+const BOOK_PLIES=24,BOOK_MARGIN=90;
+function bookMove(best,plies,ms){
+  // Coach only, for the side to move. A guide move is recommended only while it stays close to the engine's own pick
+  // in a shallow search, so it is skipped when something needs an answer; then the engine's move is shown.
+  // ms bounds the whole check: near the end of the guide, positions can be sharp and slow to search.
+  const side=turn;
+  if(plies>=BOOK_PLIES||inCheck(side))return null;
+  const end=performance.now()+ms;
+  const value=m=>{const left=end-performance.now();return left>0?moveValue(m,left):null;};
+  const at=i=>side===0?i:80-i;
+  const legal=genLegal('all');
+  let floor=null;
+  for(const [from,to,why,enemyPawn] of BOOK){
+    if(enemyPawn!==undefined){
+      const q=board[at(enemyPawn)];
+      if(!q||q.o===side||q.t!=='P'||q.pr)continue;
+    }
+    const m=legal.find(x=>!x.d&&x.f===at(from)&&x.t===at(to)&&!x.pr);
+    if(!m||board[m.t])continue;
+    if(floor===null){
+      const v=value(best);
+      if(v===null)return null;
+      floor=v-BOOK_MARGIN;
+    }
+    const v=value(m);
+    if(v!==null&&v>=floor)return {m,why};
+  }
+  return null;
+}
 function readLevel(){
   try{
     if(typeof document!=='undefined'&&document.getElementById){
@@ -1413,7 +1455,8 @@ function getWorker(){
       'var d=e.data;',
       'board=d.board;hands=d.hands;turn=d.turn;legalC=null;zCompute();',
       'repCount=d.repCount||{};repList=d.repList||[];repMovers=d.repMovers||[];repChecks=d.repChecks||[];',
-      'try{var mv=chooseAIMove(d.level,d.cap);self.postMessage({id:d.id,m:mv||null,s:rootScore});}',
+      'try{var mv=chooseAIMove(d.level,d.cap),sc=rootScore;',
+      'var bk=d.coach&&mv?bookMove(mv,d.plies,1500):null;self.postMessage({id:d.id,m:mv||null,s:sc,bk:bk});}',
       'catch(err){self.postMessage({id:d.id,err:String((err&&err.message)||err)});}',
       '}'
     ].join('\n');
@@ -1565,6 +1608,9 @@ function coachJudge(p,v){
   const loss=bs-pv;
   const r=Math.round(Math.max(0,loss)/10)*10;
   const mine=moveLog[moveLog.length-1]||'';
+  const M=MATE-1000,again='おすすめは '+p.txt+' でした。';
+  if(p.bs>=M&&v<M)return {t:'△ 詰みの順がありました：'+mine+'（指した手では詰みを確認できません）。'+again,c:'warn'};
+  if(v<=-M&&p.bs>-M)return {t:'✕ 悪手：'+mine+'（詰まされる形になります）。'+again+'「待った」でやり直せます。',c:'bad'};
   if(loss<150)return {t:'◎ 好手です：'+mine+'（おすすめ '+p.txt+' とほぼ同じ価値）',c:'good'};
   if(loss<300)return {t:'○ 悪くない手です：'+mine+'（最善より約'+r+'点下がりますが、許容範囲）',c:'good'};
   if(loss<800)return {t:'△ 疑問手：'+mine+'（約'+r+'点下がります）。おすすめは '+p.txt+' でした。',c:'warn'};
@@ -1626,43 +1672,6 @@ function coachEval(p,cb){
   timer=setTimeout(()=>{killWorker();done(null);},budget+6000);
   try{w.postMessage(payload);}catch(x){killWorker();done(null);}
 }
-// Beginner opening guide (static rook, boat castle), written from sente's side as [from, to, reason, condition].
-// Gote uses the point-mirrored squares (80 - index). Earlier entries have priority.
-const BOOK=[
-  [56,47,'角の通り道を開けます'],
-  [64,56,'相手が伸ばしてきた飛車先の歩を、角で守ります',37],
-  [61,52,'飛車の前の歩を伸ばして、攻めの準備をします'],
-  [52,43,'飛車先の歩をさらに伸ばします'],
-  [78,68,'右の銀を中央へ使い始めます'],
-  [76,66,'玉を飛車から遠ざけて、守りを固め始めます'],
-  [66,65,'玉をさらに端の方へ寄せます'],
-  [77,67,'金を玉に近づけて「舟囲い」を作ります'],
-  [54,45,'端の歩を突いて、玉の逃げ道を広げます']
-];
-const BOOK_PLIES=24,BOOK_MARGIN=90;
-function bookMove(best){
-  // Coach only. A guide move is recommended only while it stays close to the engine's own pick in a shallow search,
-  // so it is skipped when something needs an answer (a capture, a threat); then the engine's move is shown.
-  if(moveLog.length>=BOOK_PLIES||inCheck(me))return null;
-  const at=i=>me===0?i:80-i;
-  let floor=null;
-  for(const [from,to,why,enemyPawn] of BOOK){
-    if(enemyPawn!==undefined){
-      const q=board[at(enemyPawn)];
-      if(!q||q.o===me||q.t!=='P'||q.pr)continue;
-    }
-    const m=legalMoves().find(x=>!x.d&&x.f===at(from)&&x.t===at(to)&&!x.pr);
-    if(!m||board[m.t])continue;
-    if(floor===null){
-      const v=moveValue(best,600);
-      if(v===null)return null;
-      floor=v-BOOK_MARGIN;
-    }
-    const v=moveValue(m,600);
-    if(v!==null&&v>=floor)return {m,why};
-  }
-  return null;
-}
 function coachKick(){
   if(coachOn()&&!gameOver&&!thinking&&turn===me&&!hintBusy&&(!hintMove||!hintCoach))requestHint();
 }
@@ -1702,7 +1711,7 @@ function requestHint(){
   lastHintLevel=level;
   const coach=coachOn();
   const budget=coach?coachBudget():Math.min(BUDGET[level]||BUDGET.normal,2000);
-  const done=(m,s)=>{
+  const done=(m,s,bk)=>{
     if(token!==hintToken)return;
     hintBusy=false;
     if(hintTimer){clearTimeout(hintTimer);hintTimer=null;}
@@ -1710,12 +1719,13 @@ function requestHint(){
     if(gameOver||turn!==me||thinking){hintText('');render();return;}
     if(!m){hintFail();return;}
     let why='';
-    if(coach){const bk=bookMove(m);if(bk){m=bk.m;why=bk.why;}}
+    if(coach&&bk){m=bk.m;why=bk.why;}
     hintMove=m;
     let tail='';
     if(typeof s==='number'&&isFinite(s)){
       const v=Math.round(s/10)*10;
       tail='（形勢 '+(v>0?'+':'')+v+'）';
+      if(Math.abs(s)>=MATE-1000)tail=s>0?'（詰みの順があります）':'（このままだと詰まされそうです）';
       hintScore=s;
     }else hintScore=null;
     hintKey=posKey();
@@ -1728,9 +1738,12 @@ function requestHint(){
   const w=getWorker();
   if(!w){
     hintTimer=setTimeout(()=>{
-      let m=null,s=null;
-      try{m=chooseAIMove(level,budget);s=rootScore;}catch(x){m=null;}
-      done(m,s);
+      let m=null,s=null,bk=null;
+      try{
+        m=chooseAIMove(level,budget);s=rootScore;
+        if(coach&&m)bk=bookMove(m,moveLog.length,400);
+      }catch(x){m=null;}
+      done(m,s,bk);
     },30);
     return;
   }
@@ -1739,11 +1752,13 @@ function requestHint(){
   payload.level=level;
   payload.id=req;
   payload.cap=budget;
+  payload.coach=coach;
+  payload.plies=moveLog.length;
   let settled=false;
   const handler=e=>{
     const d=e.data||{};
     if(d.id!==req)return;
-    finish(()=>done(d.m||null,d.s));
+    finish(()=>done(d.m||null,d.s,d.bk));
   };
   const onerr=()=>finish(hintFail);
   const finish=fn=>{

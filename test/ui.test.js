@@ -377,7 +377,7 @@ const waitFor = async (cond, ms = 10000) => {
       if(${side}===1)shuffle();
       for(let n=0;n<8;n++){
         const best=legalMoves()[0];
-        const r=bookMove(chooseAIMove('hard',300)||best);
+        const r=bookMove(chooseAIMove('hard',300)||best,moveLog.length,3000);
         if(!r)break;
         out.push(kifuOf(r.m)+(r.why?'':'?'));
         play(r.m);shuffle();
@@ -390,14 +390,33 @@ const waitFor = async (cond, ms = 10000) => {
   await test('coach mode: the guide defends the bishop side when the pawn arrives, and yields to urgent moves', async ({ ev, setup, fin }) => {
     ev(`resetGame(true);board[56]=null;board[47]={t:'P',o:0,pr:false};board[2*9+1]=null;board[37]={t:'P',o:1,pr:false};moveLog=new Array(6).fill('x');`);
     fin();
-    eq(ev(`(function(){const r=bookMove(chooseAIMove('hard',1000));return r&&kifuOf(r.m);})()`), '７七角');
+    eq(ev(`(function(){const r=bookMove(chooseAIMove('hard',1000),moveLog.length,3000);return r&&kifuOf(r.m);})()`), '７七角');
     // an enemy rook can simply be taken: no guide move may replace the capture
     ev(`resetGame(true);board[49]={t:'R',o:1,pr:false};moveLog=new Array(6).fill('x');`);
     fin();
-    eq(ev(`(function(){return bookMove(legalMoves().find(x=>x.f===58&&x.t===49));})()`), null);
+    eq(ev(`(function(){return bookMove(legalMoves().find(x=>x.f===58&&x.t===49),moveLog.length,3000);})()`), null);
     ev(`resetGame(true);moveLog=new Array(24).fill('x');`);
     fin();
-    eq(ev('bookMove(legalMoves()[0])'), null);
+    eq(ev('bookMove(legalMoves()[0],moveLog.length,3000)'), null);
+    // with no time left the guide gives up instead of overrunning
+    ev('resetGame(true);');
+    eq(ev('bookMove(legalMoves()[0],0,0)'), null);
+  });
+
+  await test('coach mode: mate is described in words, and a missed or allowed mate is rated', async ({ $, ev, setup, fin }) => {
+    setup(0);
+    $('coach').checked = true;
+    ev(`board[0]={t:'K',o:1,pr:false};board[80]={t:'K',o:0,pr:false};
+        board[1*9+5]={t:'R',o:0,pr:false};board[3*9+1]={t:'R',o:0,pr:false};hands[0].G=1;turn=0;`);
+    fin();
+    ev('coachKick();');
+    await waitFor(() => $('hintOut').textContent.startsWith('指南'));
+    const h = $('hintOut').textContent;
+    eq(h.endsWith('（詰みの順があります）'), true, h);
+    eq(ev(`coachJudge({bs:MATE-1,txt:'x'},4000).c`), 'warn');
+    eq(ev(`coachJudge({bs:MATE-1,txt:'x'},4000).t.startsWith('△ 詰みの順がありました')`), true);
+    eq(ev(`coachJudge({bs:MATE-1,txt:'x'},MATE-5).c`), 'good');
+    eq(ev(`coachJudge({bs:0,txt:'x'},-MATE+2).t.includes('詰まされる形')`), true);
   });
 
   console.log(results.join('\n'));

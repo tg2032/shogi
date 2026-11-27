@@ -118,6 +118,7 @@ button.danger{background:linear-gradient(180deg,#ff9d8f,#e86a58);border-color:#c
 .coachOut.good{color:#8fe3a0}
 .coachOut.warn{color:#e6b95a}
 .coachOut.bad{color:#ff9d8f}
+#overSub{white-space:pre-line}
 .sq.hintA{box-shadow:inset 0 0 0 3px rgba(110,190,255,.95)}
 .sq.hintB{box-shadow:inset 0 0 0 3px rgba(110,190,255,.95),inset 0 0 22px rgba(110,190,255,.5)}
 button[disabled]{opacity:.5;cursor:default}
@@ -1056,6 +1057,7 @@ function resetGame(noStart){
   recordCounted=null;
   resignStreak=0;
   coachPending=null;
+  coachMarks=[];
   coachText('');
   aiToken++;
   killWorker();
@@ -1250,6 +1252,7 @@ function tryTarget(i){
 }
 function doPlayerMove(m){
   coachPending=null;
+  coachMarks.length=Math.min(coachMarks.length,moveLog.length);
   if(coachOn()){
     if(hintMove&&hintCoach&&hintScore!==null&&hintKey===posKey())coachPending={bs:hintScore,txt:hintTxt,same:sameMv(hintMove,m)};
     else coachText('（解析が間に合わなかったため、この手は評価していません）','');
@@ -1524,6 +1527,17 @@ function moveTags(m){
 function sameMv(a,b){
   return !!a&&!!b&&a.f===b.f&&a.t===b.t&&!!a.pr===!!b.pr&&(a.d||null)===(b.d||null);
 }
+let coachMarks=[];
+function coachMark(cls){
+  // Indexed by ply, so a move taken back and replayed is counted once, with its latest rating.
+  coachMarks[moveLog.length-1]=cls;
+}
+function coachSummary(){
+  const n={good:0,warn:0,bad:0};
+  coachMarks.slice(0,moveLog.length).forEach(c=>{if(c in n)n[c]++;});
+  const total=n.good+n.warn+n.bad;
+  return total?'指南の評価（'+total+'手）: 好手以上 '+n.good+'・疑問手 '+n.warn+'・悪手 '+n.bad:'';
+}
 function coachJudge(p,v){
   const C=3000;
   const bs=Math.max(-C,Math.min(C,p.bs)),pv=Math.max(-C,Math.min(C,v));
@@ -1546,6 +1560,7 @@ function coachReply(r){
 function coachEval(p,cb){
   if(p.same){
     coachText('✓ 最善手です！ '+(moveLog[moveLog.length-1]||''),'good');
+    coachMark('good');
     cb();
     return;
   }
@@ -1566,6 +1581,7 @@ function coachEval(p,cb){
       const j=coachJudge(p,-s);
       const why=(j.c==='warn'||j.c==='bad')?coachReply(r):'';
       coachText(j.t+why,j.c);
+      coachMark(j.c);
     }
     cb();
   };
@@ -1766,7 +1782,8 @@ function endGame(kind,title,sub){
   render();
   closePromo();
   document.getElementById('overTitle').textContent=title;
-  document.getElementById('overSub').textContent=sub;
+  const cs=coachSummary();
+  document.getElementById('overSub').textContent=cs?sub+'\n'+cs:sub;
   openModal('overModal',document.getElementById('btnAgain'));
   if(first){
     if(kind==='win')record.w++;
@@ -1994,7 +2011,7 @@ function loadAutosave(){
     }
     me=o.me===1?1:0;ai=me^1;
     const ss=document.getElementById('side');if(ss)ss.value=String(me);
-    aiToken++;killWorker();cancelHint();coachPending=null;coachText('');
+    aiToken++;killWorker();cancelHint();coachPending=null;coachMarks=[];coachText('');
     let us=[];
     if(Array.isArray(o.undo)&&o.undo.length<=6){
       us=o.undo.filter(x=>validSnap(x,true));

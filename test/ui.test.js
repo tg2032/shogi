@@ -268,6 +268,7 @@ const waitFor = async (cond, ms = 10000) => {
     const t = $('coachOut').textContent;
     eq(/疑問手|悪手/.test(t), true, t);
     eq(/相手の有力な応手: △.+を取る/.test(t), true, t);
+    eq(ev('coachSummary()').startsWith('指南の評価（1手）'), true, ev('coachSummary()'));
   });
 
   {
@@ -303,6 +304,16 @@ const waitFor = async (cond, ms = 10000) => {
     $('btnUndo').click();
     await wait(300);
     eq(ev('[thinking,turn,me,moveLog.length]'), [false, 0, 0, 0]);
+  });
+
+  await test('coach mode: the game-over dialog summarises the rated moves, ignoring taken-back plies', async ({ $, ev }) => {
+    ev('resetGame(true);');
+    ev(`moveLog=['a','b','c'];coachMarks=['good',undefined,'bad','warn'];`);
+    ev(`endGame('lose','投了','あなたの負けです。');`);
+    eq($('overSub').textContent, 'あなたの負けです。\n指南の評価（2手）: 好手以上 1・疑問手 0・悪手 1');
+    ev('resetGame(true);');
+    ev(`endGame('lose','投了','あなたの負けです。');`);
+    eq($('overSub').textContent, 'あなたの負けです。');
   });
 
   await test('coach mode: the hint region stops announcing while the coach region announces', async ({ $, w }) => {

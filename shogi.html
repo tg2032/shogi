@@ -915,18 +915,18 @@ function moveValue(m,ms){
     revertMove(m,info);
   }
 }
-// Beginner opening guide (static rook, boat castle), written from sente's side as [from, to, reason, condition].
+// Beginner opening guide (static rook, boat castle), written from sente's side as [from, to, piece, reason, condition].
 // Gote uses the point-mirrored squares (80 - index). Earlier entries have priority.
 const BOOK=[
-  [56,47,'角の通り道を開けます'],
-  [64,56,'相手が伸ばしてきた飛車先の歩を、角で守ります',37],
-  [61,52,'飛車の前の歩を伸ばして、攻めの準備をします'],
-  [52,43,'飛車先の歩をさらに伸ばします'],
-  [78,68,'右の銀を中央へ使い始めます'],
-  [76,66,'玉を飛車から遠ざけて、守りを固め始めます'],
-  [66,65,'玉をさらに端の方へ寄せます'],
-  [77,67,'金を玉に近づけて「舟囲い」を作ります'],
-  [54,45,'端の歩を突いて、玉の逃げ道を広げます']
+  [56,47,'P','角の通り道を開けます'],
+  [64,56,'B','相手が伸ばしてきた飛車先の歩を、角で守ります',37],
+  [61,52,'P','飛車の前の歩を伸ばして、攻めの準備をします'],
+  [52,43,'P','飛車先の歩をさらに伸ばします'],
+  [78,68,'S','右の銀を中央へ使い始めます'],
+  [76,66,'K','玉を飛車から遠ざけて、守りを固め始めます'],
+  [66,65,'K','玉をさらに端の方へ寄せます'],
+  [77,67,'G','金を玉に近づけて「舟囲い」を作ります'],
+  [54,45,'P','端の歩を突いて、玉の逃げ道を広げます']
 ];
 const BOOK_PLIES=24,BOOK_MARGIN=90;
 function bookMove(best,plies,ms){
@@ -940,13 +940,14 @@ function bookMove(best,plies,ms){
   const at=i=>side===0?i:80-i;
   const legal=genLegal('all');
   let floor=null;
-  for(const [from,to,why,enemyPawn] of BOOK){
+  for(const [from,to,piece,why,enemyPawn] of BOOK){
     if(enemyPawn!==undefined){
       const q=board[at(enemyPawn)];
       if(!q||q.o===side||q.t!=='P'||q.pr)continue;
     }
     const m=legal.find(x=>!x.d&&x.f===at(from)&&x.t===at(to)&&!x.pr);
-    if(!m||board[m.t])continue;
+    // the square alone is not enough: a rook standing where the pawn started must not get the pawn's explanation
+    if(!m||board[m.t]||board[m.f].t!==piece||board[m.f].pr)continue;
     if(floor===null){
       const v=value(best);
       if(v===null)return null;
@@ -1586,6 +1587,55 @@ function moveTags(m){
   if(m.pr)t.push('成り');
   return t.length?'［'+t.join('・')+'］':'';
 }
+function isMajor(p){return p.t!=='K'&&(p.t!=='P'||p.pr);}  // anything but the king and an unpromoted pawn
+function capturesFrom(i){return genLegal('cap').filter(x=>x.f===i&&board[x.t]);}
+function moveReason(m){
+  // One sentence of verifiable facts about a recommended move for the side to move; '' rather than a guess at its purpose.
+  const side=turn,opp=side^1;
+  const checked=inCheck(side);
+  const before=m.d?[]:capturesFrom(m.f).map(x=>x.t);
+  const fled=!m.d&&isMajor(board[m.f])&&isAttacked(m.f,opp)?dispName(board[m.f]):'';
+  const loose=[];
+  for(let i=0;i<81;i++){
+    const p=board[i];
+    if(p&&p.o===side&&i!==m.f&&isMajor(p)&&isAttacked(i,opp)&&!isAttacked(i,side))loose.push(i);
+  }
+  const info=applyMove(m);
+  try{
+    const check=inCheck(opp);
+    if(check&&!genLegal('all').length)return 'これで詰みです';
+    const cap=info.cap,moved=board[m.t];
+    if(checked)return cap?'王手を防ぎながら'+dispName(cap)+'を取ります':'王手を防ぎます';
+    const safe=!isAttacked(m.t,opp);
+    // pieces this move newly threatens to win; only claimed when the moved piece cannot simply be taken
+    const targets=[];
+    if(safe){
+      turn=side;
+      try{
+        for(const x of capturesFrom(m.t)){
+          const q=board[x.t];
+          if(!isMajor(q)||before.includes(x.t)||targets.includes(x.t))continue;
+          if(!isAttacked(x.t,opp)||pval(q)>pval(moved))targets.push(x.t);
+        }
+      }finally{turn=opp;}
+      targets.sort((a,b)=>pval(board[b])-pval(board[a]));
+    }
+    const names=targets.slice(0,2).map(i=>dispName(board[i]));
+    if(check&&targets.length)return '王手をかけながら、'+names[0]+'も狙います';
+    if(targets.length>=2)return names.join('と')+'の両取りです';
+    if(cap&&safe)return dispName(cap)+'を、取り返される心配なく取れます';
+    if(cap&&pval(cap)>pval(moved))return '取り返されても、価値の高い'+dispName(cap)+'を取れるので得です';
+    if(fled&&safe)return '狙われている'+fled+'を逃がします';
+    const saved=loose.find(i=>board[i]&&board[i].o===side&&(!isAttacked(i,opp)||isAttacked(i,side)));
+    if(saved!==undefined)return '狙われている'+dispName(board[saved])+'を守ります';
+    if(targets.length)return '次に'+sqName(targets[0])+'の'+names[0]+'を取る狙いです';
+    if(check)return '王手をかけます';
+    if(m.pr&&safe)return dispName(moved)+'に成って、駒を強くします';
+    return '';
+  }finally{
+    revertMove(m,info);
+  }
+}
 function sameMv(a,b){
   return !!a&&!!b&&a.f===b.f&&a.t===b.t&&!!a.pr===!!b.pr&&(a.d||null)===(b.d||null);
 }
@@ -1719,7 +1769,10 @@ function requestHint(){
     if(gameOver||turn!==me||thinking){hintText('');render();return;}
     if(!m){hintFail();return;}
     let why='';
-    if(coach&&bk){m=bk.m;why=bk.why;}
+    if(coach){
+      if(bk){m=bk.m;why=bk.why;}
+      else why=moveReason(m);
+    }
     hintMove=m;
     let tail='';
     if(typeof s==='number'&&isFinite(s)){
@@ -1730,7 +1783,7 @@ function requestHint(){
     }else hintScore=null;
     hintKey=posKey();
     hintCoach=coach;
-    hintBook=!!why;
+    hintBook=coach&&!!bk;
     hintTxt=kifuOf(m)+moveTags(m);
     hintText((coach?'指南: おすすめは ':'ヒント: ')+hintTxt+(why?' ─ '+why:'')+tail,'msg');
     render();

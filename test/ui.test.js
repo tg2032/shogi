@@ -404,6 +404,17 @@ const waitFor = async (cond, ms = 10000) => {
     eq(ev('bookMove(legalMoves()[0],0,0)'), null);
   });
 
+  await test('coach mode: a guide entry applies only to the piece it describes', async ({ ev, fin }) => {
+    ev(`resetGame(true);moveValue=function(){return 0;};
+        board.fill(null);hands=emptyHands();board[0]={t:'K',o:1,pr:false};board[80]={t:'K',o:0,pr:false};
+        board[61]={t:'R',o:0,pr:false};turn=0;`);
+    fin();
+    eq(ev('bookMove(legalMoves()[0],0,60000)'), null);
+    ev(`board[61]={t:'P',o:0,pr:false};`);
+    fin();
+    eq(ev(`kifuOf(bookMove(legalMoves()[0],0,60000).m)`), '２六歩');
+  });
+
   await test('coach mode: mate is described in words, and a missed or allowed mate is rated', async ({ $, ev, setup, fin }) => {
     setup(0);
     $('coach').checked = true;
@@ -418,6 +429,56 @@ const waitFor = async (cond, ms = 10000) => {
     eq(ev(`coachJudge({bs:MATE-1,txt:'x'},4000).t.startsWith('△ 詰みの順がありました')`), true);
     eq(ev(`coachJudge({bs:MATE-1,txt:'x'},MATE-5).c`), 'good');
     eq(ev(`coachJudge({bs:0,txt:'x'},-MATE+2).t.includes('詰まされる形')`), true);
+  });
+
+  await test('coach mode: each reason states a fact about the recommended move', async ({ ev, setup, fin }) => {
+    // [pieces as "row,col,type,owner", sente hand, move as [from,to,drop,promote], expected sentence]
+    const reason = (pieces, hand, mv) => {
+      setup(0);
+      for (const [r, c, t, o] of pieces) ev(`board[${r * 9 + c}]={t:'${t}',o:${o},pr:false};`);
+      for (const t of hand) ev(`hands[0].${t}++;`);
+      ev('turn=0;');
+      fin();
+      const [f, t, d, pr] = mv;
+      return ev(`(function(){const m=legalMoves().find(x=>x.f===${f}&&x.t===${t}&&(x.d||'')==='${d || ''}'&&x.pr===${!!pr});
+        const k=posKey(),h=[zHi,zLo];const s=moveReason(m);
+        if(posKey()!==k||zHi!==h[0]||zLo!==h[1])return 'BOARD CHANGED';return s;})()`);
+    };
+    const kings = [[8, 8, 'K', 0], [0, 0, 'K', 1]];
+    const at = (r, c) => r * 9 + c;
+    // a free rook
+    eq(reason([...kings, [5, 4, 'G', 0], [4, 4, 'R', 1]], [], [at(5, 4), at(4, 4)]), '飛を、取り返される心配なく取れます');
+    // defended rook taken by a silver
+    eq(reason([...kings, [5, 3, 'S', 0], [4, 4, 'R', 1], [3, 4, 'G', 1]], [], [at(5, 3), at(4, 4)]), '取り返されても、価値の高い飛を取れるので得です');
+    // a knight drop forking rook and gold
+    eq(reason([...kings, [2, 3, 'R', 1], [2, 5, 'G', 1]], ['N'], [-1, at(4, 4), 'N']), '飛と金の両取りです');
+    // check plus an attack on a rook
+    eq(reason([[8, 8, 'K', 0], [0, 4, 'K', 1], [0, 0, 'R', 1]], ['B'], [-1, at(2, 2), 'B']), '王手をかけながら、飛も狙います');
+    // plain check
+    eq(reason([...kings], ['R'], [-1, at(5, 0), 'R']), '王手をかけます');
+    // escape: our silver is attacked by a pawn and steps away
+    eq(reason([...kings, [5, 4, 'S', 0], [4, 4, 'P', 1]], [], [at(5, 4), at(6, 5)]), '狙われているSを逃がします'.replace('S', '銀'));
+    // defence: a gold drop behind an attacked, undefended silver
+    eq(reason([...kings, [5, 4, 'S', 0], [4, 4, 'P', 1]], ['G'], [-1, at(6, 4), 'G']), '狙われている銀を守ります');
+    // a quiet threat on an undefended gold
+    eq(reason([...kings, [2, 2, 'G', 1]], ['L'], [-1, at(6, 2), 'L']), '次に７三の金を取る狙いです');
+    // getting out of check
+    eq(reason([[8, 4, 'K', 0], [0, 0, 'K', 1], [3, 4, 'R', 1]], [], [at(8, 4), at(8, 3)]), '王手を防ぎます');
+    // mate
+    eq(reason([[8, 8, 'K', 0], [0, 0, 'K', 1], [1, 5, 'R', 0], [3, 1, 'R', 0]], ['G'], [-1, at(0, 1), 'G']), 'これで詰みです');
+    // nothing verifiable to say
+    eq(reason([...kings, [6, 4, 'P', 0]], [], [at(6, 4), at(5, 4)]), '');
+  });
+
+  await test('coach mode: explaining a move never changes the position', async ({ ev }) => {
+    ev('resetGame(true);');
+    const bad = ev(`(function(){let bad=0,n=0,seed=7;const rnd=k=>{seed=(seed*1103515245+12345)&0x7fffffff;return (seed>>8)%k;};
+      for(let ply=0;ply<80;ply++){const ms=genLegal('all');if(!ms.length)break;
+        const k=posKey(),h=zHi+':'+zLo,t=turn;
+        for(let j=0;j<8;j++){moveReason(ms[rnd(ms.length)]);n++;if(posKey()!==k||zHi+':'+zLo!==h||turn!==t)bad++;}
+        const caps=ms.filter(x=>!x.d&&board[x.t]);const list=caps.length&&rnd(2)?caps:ms;applyMove(list[rnd(list.length)]);}
+      return [bad,n>200];})()`);
+    eq(bad, [0, true]);
   });
 
   console.log(results.join('\n'));

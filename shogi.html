@@ -901,6 +901,20 @@ function search(depth,alpha,beta,qd,ply){
   return best;
 }
 
+function moveValue(m,ms){
+  // Value of playing m, from the mover's point of view, by a fixed shallow search; null if it did not finish in time.
+  nodes=0;aborted=false;
+  deadline=performance.now()+ms;
+  const info=applyMove(m);
+  try{
+    return -search(3,-Infinity,Infinity,QD,1);
+  }catch(e){
+    if(e!==0)throw e;
+    return null;
+  }finally{
+    revertMove(m,info);
+  }
+}
 function readLevel(){
   try{
     if(typeof document!=='undefined'&&document.getElementById){
@@ -1254,7 +1268,7 @@ function doPlayerMove(m){
   coachPending=null;
   coachMarks.length=Math.min(coachMarks.length,moveLog.length);
   if(coachOn()){
-    if(hintMove&&hintCoach&&hintScore!==null&&hintKey===posKey())coachPending={bs:hintScore,txt:hintTxt,same:sameMv(hintMove,m)};
+    if(hintMove&&hintCoach&&hintScore!==null&&hintKey===posKey())coachPending={bs:hintScore,txt:hintTxt,same:sameMv(hintMove,m),book:hintBook};
     else coachText('（解析が間に合わなかったため、この手は評価していません）','');
   }
   cancelHint();
@@ -1504,7 +1518,7 @@ function resignCheck(score){
   return false;
 }
 let hintMove=null,hintBusy=false,hintToken=0,hintReq=0,hintTimer=null,lastHintLevel=null;
-let hintScore=null,hintKey=null,hintTxt='',hintCoach=false,coachPending=null;
+let hintScore=null,hintKey=null,hintTxt='',hintCoach=false,hintBook=false,coachPending=null;
 function hasWorkerApi(){
   return typeof Worker!=='undefined'&&typeof Blob!=='undefined'&&typeof URL!=='undefined'&&!!URL.createObjectURL;
 }
@@ -1565,7 +1579,7 @@ function coachReply(r){
 }
 function coachEval(p,cb){
   if(p.same){
-    coachText('✓ 最善手です！ '+(moveLog[moveLog.length-1]||''),'good');
+    coachText((p.book?'✓ おすすめどおりです！ ':'✓ 最善手です！ ')+(moveLog[moveLog.length-1]||''),'good');
     coachMark('good');
     cb();
     return;
@@ -1612,13 +1626,42 @@ function coachEval(p,cb){
   timer=setTimeout(()=>{killWorker();done(null);},budget+6000);
   try{w.postMessage(payload);}catch(x){killWorker();done(null);}
 }
-function bookMove(){
-  // Coach only: the first move of each side follows the standard opening instead of the engine's arbitrary pick among near-equal moves.
-  let f=-1,t=-1;
-  if(me===0&&moveLog.length===0){f=6*9+2;t=5*9+2;}
-  else if(me===1&&moveLog.length===1&&(moveLog[0]==='７六歩'||moveLog[0]==='２六歩')){f=2*9+6;t=3*9+6;}
-  if(f<0)return null;
-  return legalMoves().find(x=>!x.d&&x.f===f&&x.t===t&&!x.pr)||null;
+// Beginner opening guide (static rook, boat castle), written from sente's side as [from, to, reason, condition].
+// Gote uses the point-mirrored squares (80 - index). Earlier entries have priority.
+const BOOK=[
+  [56,47,'角の通り道を開けます'],
+  [64,56,'相手が伸ばしてきた飛車先の歩を、角で守ります',37],
+  [61,52,'飛車の前の歩を伸ばして、攻めの準備をします'],
+  [52,43,'飛車先の歩をさらに伸ばします'],
+  [78,68,'右の銀を中央へ使い始めます'],
+  [76,66,'玉を飛車から遠ざけて、守りを固め始めます'],
+  [66,65,'玉をさらに端の方へ寄せます'],
+  [77,67,'金を玉に近づけて「舟囲い」を作ります'],
+  [54,45,'端の歩を突いて、玉の逃げ道を広げます']
+];
+const BOOK_PLIES=24,BOOK_MARGIN=90;
+function bookMove(best){
+  // Coach only. A guide move is recommended only while it stays close to the engine's own pick in a shallow search,
+  // so it is skipped when something needs an answer (a capture, a threat); then the engine's move is shown.
+  if(moveLog.length>=BOOK_PLIES||inCheck(me))return null;
+  const at=i=>me===0?i:80-i;
+  let floor=null;
+  for(const [from,to,why,enemyPawn] of BOOK){
+    if(enemyPawn!==undefined){
+      const q=board[at(enemyPawn)];
+      if(!q||q.o===me||q.t!=='P'||q.pr)continue;
+    }
+    const m=legalMoves().find(x=>!x.d&&x.f===at(from)&&x.t===at(to)&&!x.pr);
+    if(!m||board[m.t])continue;
+    if(floor===null){
+      const v=moveValue(best,600);
+      if(v===null)return null;
+      floor=v-BOOK_MARGIN;
+    }
+    const v=moveValue(m,600);
+    if(v!==null&&v>=floor)return {m,why};
+  }
+  return null;
 }
 function coachKick(){
   if(coachOn()&&!gameOver&&!thinking&&turn===me&&!hintBusy&&(!hintMove||!hintCoach))requestHint();
@@ -1666,7 +1709,8 @@ function requestHint(){
     hintTimer=null;
     if(gameOver||turn!==me||thinking){hintText('');render();return;}
     if(!m){hintFail();return;}
-    if(coach){const bk=bookMove();if(bk)m=bk;}
+    let why='';
+    if(coach){const bk=bookMove(m);if(bk){m=bk.m;why=bk.why;}}
     hintMove=m;
     let tail='';
     if(typeof s==='number'&&isFinite(s)){
@@ -1676,8 +1720,9 @@ function requestHint(){
     }else hintScore=null;
     hintKey=posKey();
     hintCoach=coach;
+    hintBook=!!why;
     hintTxt=kifuOf(m)+moveTags(m);
-    hintText((coach?'指南: おすすめは ':'ヒント: ')+hintTxt+tail,'msg');
+    hintText((coach?'指南: おすすめは ':'ヒント: ')+hintTxt+(why?' ─ '+why:'')+tail,'msg');
     render();
   };
   const w=getWorker();

@@ -251,7 +251,7 @@ const waitFor = async (cond, ms = 10000) => {
     eq($('hintOut').textContent.startsWith('指南: おすすめは '), true, $('hintOut').textContent);
     ev(`(function(){const h=hintMove;doPlayerMove(legalMoves().find(x=>x.f===h.f&&x.t===h.t&&!!x.pr===!!h.pr&&(x.d||null)===(h.d||null)));})()`);
     await waitFor(() => $('coachOut').textContent !== '');
-    eq($('coachOut').textContent.startsWith('✓ 最善手です'), true, $('coachOut').textContent);
+    eq($('coachOut').textContent.startsWith('✓ おすすめどおりです'), true, $('coachOut').textContent);
   });
 
   await test('coach mode: a move that hangs the rook is flagged as a mistake', async ({ $, ev, setup, fin }) => {
@@ -356,7 +356,7 @@ const waitFor = async (cond, ms = 10000) => {
     $('coach').checked = true;
     ev('resetGame(true);coachKick();');
     await waitFor(() => $('hintOut').textContent.startsWith('指南'));
-    eq($('hintOut').textContent.startsWith('指南: おすすめは ７六歩'), true, $('hintOut').textContent);
+    eq($('hintOut').textContent.startsWith('指南: おすすめは ７六歩 ─ 角の通り道を開けます'), true, $('hintOut').textContent);
     $('side').value = '1';
     ev('resetGame(true);');
     ev(`(function(){const m=legalMoves().find(x=>x.f===6*9+2&&x.t===5*9+2);moveLog.push(kifuOf(m));kifLog.push(kifLineOf(m));undoStack.push(snapshot());applyMove(m);lastMove={f:m.f,t:m.t};pushRep(0,false);legalC=null;render();})()`);
@@ -364,6 +364,40 @@ const waitFor = async (cond, ms = 10000) => {
     ev('coachKick();');
     await waitFor(() => $('hintOut').textContent.startsWith('指南'));
     eq($('hintOut').textContent.startsWith('指南: おすすめは ３四歩'), true, $('hintOut').textContent);
+  });
+
+  await test('coach mode: the opening guide leads both sides through the castle, with a reason', async ({ ev }) => {
+    const line = (side) => ev(`(function(){
+      resetGame(true);me=${side};ai=${side ^ 1};
+      const out=[];
+      const play=m=>{const mover=turn;applyMove(m);moveLog.push('x');kifLog.push('');pushRep(mover,false);legalC=null;};
+      // the opponent only shuffles a gold back and forth, so nothing ever needs an answer
+      const shuffle=()=>{const f=${side}===0?3:77,g=${side}===0?12:68;const a=board[f]?f:g,b=a===f?g:f;
+        play(legalMoves().find(x=>x.f===a&&x.t===b));};
+      if(${side}===1)shuffle();
+      for(let n=0;n<8;n++){
+        const best=legalMoves()[0];
+        const r=bookMove(chooseAIMove('hard',300)||best);
+        if(!r)break;
+        out.push(kifuOf(r.m)+(r.why?'':'?'));
+        play(r.m);shuffle();
+      }
+      return out;})()`);
+    eq(line(0), ['７六歩', '２六歩', '２五歩', '４八銀', '６八王', '７八王', '５八金右', '９六歩']);
+    eq(line(1), ['３四歩', '８四歩', '８五歩', '６二銀', '４二玉', '３二玉', '５二金右', '１四歩']);
+  });
+
+  await test('coach mode: the guide defends the bishop side when the pawn arrives, and yields to urgent moves', async ({ ev, setup, fin }) => {
+    ev(`resetGame(true);board[56]=null;board[47]={t:'P',o:0,pr:false};board[2*9+1]=null;board[37]={t:'P',o:1,pr:false};moveLog=new Array(6).fill('x');`);
+    fin();
+    eq(ev(`(function(){const r=bookMove(chooseAIMove('hard',1000));return r&&kifuOf(r.m);})()`), '７七角');
+    // an enemy rook can simply be taken: no guide move may replace the capture
+    ev(`resetGame(true);board[49]={t:'R',o:1,pr:false};moveLog=new Array(6).fill('x');`);
+    fin();
+    eq(ev(`(function(){return bookMove(legalMoves().find(x=>x.f===58&&x.t===49));})()`), null);
+    ev(`resetGame(true);moveLog=new Array(24).fill('x');`);
+    fin();
+    eq(ev('bookMove(legalMoves()[0])'), null);
   });
 
   console.log(results.join('\n'));

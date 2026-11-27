@@ -20,12 +20,13 @@
 ## 開発
 
 エンジン部分は `shogi.html` 内の `<script id="engineSrc">` にあります。
-テストは Node.js（18+）で実行できます。
+テストは Node.js で実行できます（UI テストに使う jsdom の要件は 22.22.2 以上の 22 系、24.15.0 以上の 24 系、または 26 以上）。
 
 ```bash
 node test/engine.test.js                  # 依存なし
 node test/invariants.test.js              # ランダム対局での不変条件（約30秒）
-npm i --no-save jsdom && node test/ui.test.js   # UI（jsdom）
+npm ci && node test/ui.test.js            # UI（jsdom）
+npm test                                  # 3つまとめて（npm ci の後）
 ```
 
 - `engine.test.js`: perft、ハッシュの整合、打ち歩詰め・二歩、強制成り、詰みの発見、入玉宣言、全難易度の自己対局

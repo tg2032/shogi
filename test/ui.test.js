@@ -267,6 +267,7 @@ const waitFor = async (cond, ms = 10000) => {
     await waitFor(() => $('coachOut').textContent !== '');
     const t = $('coachOut').textContent;
     eq(/疑問手|悪手/.test(t), true, t);
+    eq(/相手の有力な応手: △.+を取る/.test(t), true, t);
   });
 
   {

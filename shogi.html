@@ -1536,6 +1536,13 @@ function coachJudge(p,v){
   if(loss<800)return {t:'△ 疑問手：'+mine+'（約'+r+'点下がります）。おすすめは '+p.txt+' でした。',c:'warn'};
   return {t:'✕ 悪手：'+mine+'（約'+r+'点下がります）。おすすめは '+p.txt+' でした。「待った」でやり直せます。',c:'bad'};
 }
+function coachReply(r){
+  // Called while the position is still the one right after the player's move, so r is a legal reply here.
+  if(!r)return '';
+  const legal=legalMoves().find(x=>sameMv(x,r));
+  if(!legal)return '';
+  return ' 相手の有力な応手: '+(ai===0?'▲':'△')+kifuOf(legal)+moveTags(legal);
+}
 function coachEval(p,cb){
   if(p.same){
     coachText('✓ 最善手です！ '+(moveLog[moveLog.length-1]||''),'good');
@@ -1549,7 +1556,7 @@ function coachEval(p,cb){
   const req=++hintReq;
   let settled=false,timer=null;
   const w=getWorker();
-  const done=s=>{
+  const done=(s,r)=>{
     if(settled)return;
     settled=true;
     if(timer){clearTimeout(timer);timer=null;}
@@ -1557,15 +1564,16 @@ function coachEval(p,cb){
     if(token!==aiToken||gameOver)return;
     if(typeof s==='number'&&isFinite(s)){
       const j=coachJudge(p,-s);
-      coachText(j.t,j.c);
+      const why=(j.c==='warn'||j.c==='bad')?coachReply(r):'';
+      coachText(j.t+why,j.c);
     }
     cb();
   };
   if(!w){
     timer=setTimeout(()=>{
-      let s=null;
-      try{chooseAIMove(level,budget);s=rootScore;}catch(x){s=null;}
-      done(s);
+      let s=null,r=null;
+      try{r=chooseAIMove(level,budget);s=rootScore;}catch(x){s=null;}
+      done(s,r);
     },30);
     return;
   }
@@ -1576,7 +1584,7 @@ function coachEval(p,cb){
   w.onmessage=e=>{
     const d=e.data||{};
     if(d.id!==req)return;
-    done(d.err?null:d.s);
+    done(d.err?null:d.s,d.m);
   };
   w.onerror=()=>{killWorker();done(null);};
   timer=setTimeout(()=>{killWorker();done(null);},budget+6000);

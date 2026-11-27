@@ -1741,7 +1741,7 @@ function requestHint(){
       let m=null,s=null,bk=null;
       try{
         m=chooseAIMove(level,budget);s=rootScore;
-        if(coach&&m)bk=bookMove(m,moveLog.length,400);
+        if(coach&&m)bk=bookMove(m,moveLog.length,1000);
       }catch(x){m=null;}
       done(m,s,bk);
     },30);

@@ -367,6 +367,8 @@ const waitFor = async (cond, ms = 10000) => {
   });
 
   await test('coach mode: the opening guide leads both sides through the castle, with a reason', async ({ ev }) => {
+    // this test is about the order of the guide; the search-based veto is covered by the next test
+    ev('moveValue=function(){return 0;};');
     const line = (side) => ev(`(function(){
       resetGame(true);me=${side};ai=${side ^ 1};
       const out=[];
@@ -376,8 +378,7 @@ const waitFor = async (cond, ms = 10000) => {
         play(legalMoves().find(x=>x.f===a&&x.t===b));};
       if(${side}===1)shuffle();
       for(let n=0;n<8;n++){
-        const best=legalMoves()[0];
-        const r=bookMove(chooseAIMove('hard',300)||best,moveLog.length,3000);
+        const r=bookMove(legalMoves()[0],moveLog.length,60000);
         if(!r)break;
         out.push(kifuOf(r.m)+(r.why?'':'?'));
         play(r.m);shuffle();
@@ -390,11 +391,11 @@ const waitFor = async (cond, ms = 10000) => {
   await test('coach mode: the guide defends the bishop side when the pawn arrives, and yields to urgent moves', async ({ ev, setup, fin }) => {
     ev(`resetGame(true);board[56]=null;board[47]={t:'P',o:0,pr:false};board[2*9+1]=null;board[37]={t:'P',o:1,pr:false};moveLog=new Array(6).fill('x');`);
     fin();
-    eq(ev(`(function(){const r=bookMove(chooseAIMove('hard',1000),moveLog.length,3000);return r&&kifuOf(r.m);})()`), '７七角');
+    eq(ev(`(function(){const r=bookMove(legalMoves()[0],moveLog.length,60000);return r&&kifuOf(r.m);})()`), '７七角');
     // an enemy rook can simply be taken: no guide move may replace the capture
     ev(`resetGame(true);board[49]={t:'R',o:1,pr:false};moveLog=new Array(6).fill('x');`);
     fin();
-    eq(ev(`(function(){return bookMove(legalMoves().find(x=>x.f===58&&x.t===49),moveLog.length,3000);})()`), null);
+    eq(ev(`(function(){return bookMove(legalMoves().find(x=>x.f===58&&x.t===49),moveLog.length,60000);})()`), null);
     ev(`resetGame(true);moveLog=new Array(24).fill('x');`);
     fin();
     eq(ev('bookMove(legalMoves()[0],moveLog.length,3000)'), null);

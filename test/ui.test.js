@@ -316,6 +316,31 @@ const waitFor = async (cond, ms = 10000) => {
     eq($('overSub').textContent, 'あなたの負けです。');
   });
 
+  await test('coach mode: a mating move counts as a good move in the summary', async ({ $, ev, setup, fin }) => {
+    setup(0);
+    $('coach').checked = true;
+    ev(`board[0]={t:'K',o:1,pr:false};board[80]={t:'K',o:0,pr:false};
+        board[1*9+5]={t:'R',o:0,pr:false};board[3*9+1]={t:'R',o:0,pr:false};hands[0].G=1;turn=0;`);
+    fin();
+    ev(`doPlayerMove(legalMoves().find(m=>m.d==='G'&&m.t===1));`);
+    await wait(50);
+    eq($('overSub').textContent, 'あなたの勝ちです！\n指南の評価（1手）: 好手以上 1・疑問手 0・悪手 0');
+  });
+
+  await test('coach mode: move ratings survive an autosave reload, and invalid values are dropped', async ({ ev, w }) => {
+    ev('resetGame(true);');
+    ev(`doPlayerMove(legalMoves().find(x=>x.f===6*9+2&&x.t===5*9+2));`);
+    ev(`coachMark('warn');`);
+    ev('coachMarks=[];loadAutosave();');
+    eq(ev('coachSummary()'), '指南の評価（1手）: 好手以上 0・疑問手 1・悪手 0');
+    const key = ev('SAVE_KEY');
+    const saved = JSON.parse(w.localStorage.getItem(key));
+    saved.cm = ['toString', 'bad', 'bad'];
+    w.localStorage.setItem(key, JSON.stringify(saved));
+    ev('loadAutosave();');
+    eq(ev('coachSummary()'), '');
+  });
+
   await test('coach mode: the hint region stops announcing while the coach region announces', async ({ $, w }) => {
     eq($('hintOut').getAttribute('aria-live'), 'polite');
     $('coach').checked = true;

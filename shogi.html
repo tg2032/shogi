@@ -1356,6 +1356,11 @@ function afterMove(){
   }
   if(!mv.length){
     const chk=inCheck(turn);
+    if(turn!==me&&coachOn()){
+      coachPending=null;
+      coachText('✓ 詰みです！お見事 '+(moveLog[moveLog.length-1]||''),'good');
+      coachMark('good');
+    }
     if(turn===me)endGame('lose',chk?'チェックメイト':'勝ちなし','あなたの負けです。');
     else endGame('win',chk?'チェックメイト':'勝ち','あなたの勝ちです！');
     return;
@@ -1531,6 +1536,7 @@ let coachMarks=[];
 function coachMark(cls){
   // Indexed by ply, so a move taken back and replayed is counted once, with its latest rating.
   coachMarks[moveLog.length-1]=cls;
+  if(!gameOver)saveGame();
 }
 function coachSummary(){
   const n={good:0,warn:0,bad:0};
@@ -1956,7 +1962,7 @@ const SAVE_KEY='shogi_autosave';
 function saveGame(){
   try{
     if(gameOver||!moveLog.length){lsDel(SAVE_KEY);return;}
-    lsSet(SAVE_KEY,JSON.stringify({v:1,level:readLevel(),snap:snapshot(),undo:undoStack.slice(-6),me:me}));
+    lsSet(SAVE_KEY,JSON.stringify({v:1,level:readLevel(),snap:snapshot(),undo:undoStack.slice(-6),me:me,cm:coachMarks.slice(0,moveLog.length)}));
   }catch(x){}
 }
 function validSnap(s,allowEmptyLog){
@@ -2019,6 +2025,7 @@ function loadAutosave(){
     }
     restore(o.snap);
     undoStack=us;
+    coachMarks=Array.isArray(o.cm)?o.cm.slice(0,moveLog.length).map(c=>c==='good'||c==='warn'||c==='bad'?c:undefined):[];
     sel=null;
     legalC=null;
     thinking=false;

@@ -494,6 +494,19 @@ const waitFor = async (cond, ms = 10000) => {
     eq(w.document.querySelector('.card.hint').textContent.includes('難易度は' + $('level').options.length + '段階'), true);
   });
 
+  await test('coach mode: switching it off during an evaluation shows nothing and the game goes on', async ({ $, w, ev }) => {
+    $('level').value = 'beginner';
+    $('coach').checked = true;
+    ev('resetGame(true);coachKick();');
+    await waitFor(() => $('hintOut').textContent.startsWith('指南'));
+    ev(`(function(){const h=hintMove;doPlayerMove(legalMoves().find(x=>!(x.f===h.f&&x.t===h.t)));})()`);
+    $('coach').checked = false;
+    $('coach').dispatchEvent(new w.Event('change'));
+    eq(await waitFor(() => ev('moveLog.length===2&&!thinking')), true, 'the AI must still reply');
+    eq($('coachOut').textContent, '');
+    eq(ev('coachSummary()'), '');
+  });
+
   console.log(results.join('\n'));
   console.log(failed ? '\n' + failed + ' test(s) failed' : '\nall UI tests passed');
   process.exit(failed ? 1 : 0);

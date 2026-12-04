@@ -1729,7 +1729,8 @@ function coachEval(p,cb){
     if(timer){clearTimeout(timer);timer=null;}
     if(w){w.onmessage=null;w.onerror=null;}
     if(token!==aiToken||gameOver)return;
-    if(typeof s==='number'&&isFinite(s)){
+    // the coach may have been switched off while this search was running: say and record nothing, but let the AI move
+    if(coachOn()&&typeof s==='number'&&isFinite(s)){
       const j=coachJudge(p,-s);
       const why=(j.c==='warn'||j.c==='bad')?coachReply(r):'';
       coachText(j.t+why,j.c);

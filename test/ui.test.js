@@ -507,6 +507,23 @@ const waitFor = async (cond, ms = 10000) => {
     eq(ev('coachSummary()'), '');
   });
 
+  await test('new game: a game in progress needs a second press, a fresh board does not', async ({ $, w, ev }) => {
+    const click = detail => $('btnNew').dispatchEvent(new w.MouseEvent('click', { bubbles: true, detail }));
+    ev('resetGame(true);');
+    click(1);
+    eq($('btnNew').textContent, '新規対局');
+    ev('doPlayerMove(legalMoves()[0]);');
+    eq(await waitFor(() => ev('moveLog.length===2&&!thinking')), true);
+    click(1);
+    eq($('btnNew').textContent, '本当に？');
+    eq(ev('moveLog.length'), 2);
+    click(2);
+    eq(ev('moveLog.length'), 2, 'a double-click must not discard the game');
+    click(1);
+    eq(ev('moveLog.length'), 0);
+    eq($('btnNew').textContent, '新規対局');
+  });
+
   console.log(results.join('\n'));
   console.log(failed ? '\n' + failed + ' test(s) failed' : '\nall UI tests passed');
   process.exit(failed ? 1 : 0);

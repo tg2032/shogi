@@ -2273,7 +2273,29 @@ if(typeof window!=='undefined'&&window.addEventListener){
   window.addEventListener('unhandledrejection',()=>showErr('予期しないエラーが発生しました'));
 }
 
-document.getElementById('btnNew').onclick=()=>{lsDel(SAVE_KEY);resetGame();};
+// 新規対局 throws away the game and its autosave, so a game the player has moved in needs a second press
+(function(){
+  const b=document.getElementById('btnNew');
+  const idle=b.textContent;
+  let armed=null,timer=null;
+  const disarm=()=>{armed=null;clearTimeout(timer);b.textContent=idle;};
+  b.onclick=e=>{
+    const inGame=!gameOver&&moveLog.length>me;
+    // armed only for the position it was pressed in: a move or undo in between asks again
+    const now=moveLog.join();
+    if(inGame&&armed!==now){
+      disarm();
+      armed=now;
+      b.textContent='本当に？';
+      timer=setTimeout(disarm,4000);
+      return;
+    }
+    if(inGame&&e&&e.detail>1)return;  // the second half of a double-click is not a confirmation
+    disarm();
+    lsDel(SAVE_KEY);
+    resetGame();
+  };
+})();
 document.getElementById('btnAgain').onclick=()=>{lsDel(SAVE_KEY);resetGame();};
 (function(){
   const c=document.getElementById('coach');

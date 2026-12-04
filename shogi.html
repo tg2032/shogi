@@ -1330,14 +1330,16 @@ function tryTarget(i){
 function doPlayerMove(m){
   coachPending=null;
   coachMarks.length=Math.min(coachMarks.length,moveLog.length);
+  const before=snapshot();
   if(coachOn()){
     if(hintMove&&hintCoach&&hintScore!==null&&hintKey===posKey())coachPending={bs:hintScore,txt:hintTxt,same:sameMv(hintMove,m),book:hintBook};
-    else coachText('（解析が間に合わなかったため、この手は評価していません）','');
+    // moved before the recommendation was ready: analyse the position the move was played in afterwards
+    else coachPending={snap:before,mv:{f:m.f,t:m.t,pr:!!m.pr,d:m.d||null}};
   }
   cancelHint();
   const txt=kifuOf(m);
   const kl=kifLineOf(m);
-  undoStack.push(snapshot());
+  undoStack.push(before);
   const mover=turn;
   const cap=!!board[m.t];
   applyMove(m);
@@ -1709,13 +1711,15 @@ function coachReply(r){
   if(!legal)return '';
   return ' 相手の有力な応手: '+(ai===0?'▲':'△')+kifuOf(legal)+moveTags(legal);
 }
-function coachEval(p,cb){
-  if(p.same){
-    coachText((p.book?'✓ おすすめどおりです！ ':'✓ 最善手です！ ')+(moveLog[moveLog.length-1]||''),'good');
-    coachMark('good');
-    cb();
-    return;
-  }
+function withSnap(snap,fn){
+  // run fn in an earlier position, then put the current one back exactly
+  const cur=snapshot();
+  restore(snap);
+  try{return fn();}finally{restore(cur);}
+}
+function coachSearch(snap,fn){
+  // Best move and score for the side to move in snap (or in the current position if snap is null).
+  // fn(score,move) is called only if the game has not been reset, undone or finished meanwhile.
   const token=aiToken;
   thinking=true;
   render();
@@ -1729,24 +1733,20 @@ function coachEval(p,cb){
     if(timer){clearTimeout(timer);timer=null;}
     if(w){w.onmessage=null;w.onerror=null;}
     if(token!==aiToken||gameOver)return;
-    // the coach may have been switched off while this search was running: say and record nothing, but let the AI move
-    if(coachOn()&&typeof s==='number'&&isFinite(s)){
-      const j=coachJudge(p,-s);
-      const why=(j.c==='warn'||j.c==='bad')?coachReply(r):'';
-      coachText(j.t+why,j.c);
-      coachMark(j.c);
-    }
-    cb();
+    fn(s,r);
   };
   if(!w){
     timer=setTimeout(()=>{
       let s=null,r=null;
-      try{r=chooseAIMove(level,budget);s=rootScore;}catch(x){s=null;}
+      try{
+        const run=()=>{r=chooseAIMove(level,budget);s=rootScore;};
+        if(snap)withSnap(snap,run);else run();
+      }catch(x){s=null;}
       done(s,r);
     },30);
     return;
   }
-  const payload=snapPosition();
+  const payload=snap?{board:snap.board,hands:snap.hands,turn:snap.turn,repCount:snap.repCount,repList:snap.repList,repMovers:snap.repMovers,repChecks:snap.repChecks}:snapPosition();
   payload.level=level;
   payload.id=req;
   payload.cap=budget;
@@ -1758,6 +1758,42 @@ function coachEval(p,cb){
   w.onerror=()=>{killWorker();done(null);};
   timer=setTimeout(()=>{killWorker();done(null);},budget+6000);
   try{w.postMessage(payload);}catch(x){killWorker();done(null);}
+}
+function coachEval(p,cb){
+  if(p.snap){
+    coachSearch(p.snap,(s,r)=>{
+      let txt='',same=false;
+      if(coachOn()&&typeof s==='number'&&isFinite(s)&&r){
+        withSnap(p.snap,()=>{
+          const b=legalMoves().find(x=>sameMv(x,r));
+          if(b){txt=kifuOf(b)+moveTags(b);same=sameMv(b,p.mv);}
+        });
+      }
+      if(!txt){
+        if(coachOn())coachText('（解析が間に合わなかったため、この手は評価していません）','');
+        cb();
+        return;
+      }
+      coachEval({bs:s,txt:txt,same:same,book:false},cb);
+    });
+    return;
+  }
+  if(p.same){
+    coachText((p.book?'✓ おすすめどおりです！ ':'✓ 最善手です！ ')+(moveLog[moveLog.length-1]||''),'good');
+    coachMark('good');
+    cb();
+    return;
+  }
+  coachSearch(null,(s,r)=>{
+    // the coach may have been switched off while this search was running: say and record nothing, but let the AI move
+    if(coachOn()&&typeof s==='number'&&isFinite(s)){
+      const j=coachJudge(p,-s);
+      const why=(j.c==='warn'||j.c==='bad')?coachReply(r):'';
+      coachText(j.t+why,j.c);
+      coachMark(j.c);
+    }
+    cb();
+  });
 }
 function coachKick(){
   if(coachOn()&&!gameOver&&!thinking&&turn===me&&!hintBusy&&(!hintMove||!hintCoach))requestHint();

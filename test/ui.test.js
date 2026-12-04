@@ -291,8 +291,12 @@ const waitFor = async (cond, ms = 10000) => {
     ev('resetGame(true);requestHint();');
     await waitFor(() => $('hintOut').textContent.startsWith('ヒント'));
     $('coach').checked = true;
+    // the coach analyses the position afresh instead of trusting the plain hint
+    ev(`window.__fresh=0;const o=coachSearch;coachSearch=function(snap){if(snap)window.__fresh++;return o.apply(this,arguments);};`);
     ev(`doPlayerMove(legalMoves().find(x=>x.f===6*9+2&&x.t===5*9+2));`);
-    eq($('coachOut').textContent.includes('評価していません'), true, $('coachOut').textContent);
+    eq(await waitFor(() => ev('moveLog.length===2&&!thinking')), true);
+    eq(ev('window.__fresh'), 1);
+    eq(/^[✓◎○△✕]/.test($('coachOut').textContent), true, $('coachOut').textContent);
   });
 
   await test('coach mode: undo right after a coached move does not leave the board locked', async ({ $, ev }) => {
@@ -522,6 +526,38 @@ const waitFor = async (cond, ms = 10000) => {
     click(1);
     eq(ev('moveLog.length'), 0);
     eq($('btnNew').textContent, '新規対局');
+  });
+
+  await test('coach mode: a move played before the recommendation is ready is still rated', async ({ $, ev }) => {
+    $('level').value = 'beginner';
+    $('coach').checked = true;
+    ev('resetGame(true);coachKick();');
+    eq(ev('hintBusy'), true, 'the recommendation must still be in progress');
+    // 7g-7f (the guide's first move) and a rook move that is not the engine's choice
+    for (const [f, t, mark] of [[60, 51, 'good'], [70, 69, null]]) {
+      if (ev('moveLog.length')) { ev('resetGame(true);coachKick();'); }
+      ev(`doPlayerMove(legalMoves().find(x=>x.f===${f}&&x.t===${t}))`);
+      eq(await waitFor(() => ev('moveLog.length===2&&!thinking')), true, 'the AI must reply');
+      const out = $('coachOut').textContent;
+      eq(/^[✓◎○△✕]/.test(out), true, 'rated: ' + out);
+      eq(out.includes('間に合わ'), false);
+      eq(ev('coachMarks[0]') !== undefined, true);
+      if (mark) eq(ev('coachMarks[0]'), mark);
+      eq(ev('moveLog.length'), 2);
+      eq(ev('board[' + t + '] && board[' + t + '].o === 0'), true, 'the position after the move is kept');
+    }
+  });
+
+  await test('coach mode: undo while a late evaluation runs leaves no rating behind', async ({ $, w, ev }) => {
+    $('level').value = 'beginner';
+    $('coach').checked = true;
+    ev('resetGame(true);coachKick();doPlayerMove(legalMoves().find(x=>x.f===60&&x.t===51));');
+    await waitFor(() => ev('thinking'));
+    $('btnUndo').click();
+    await new Promise(r => setTimeout(r, 1500));
+    eq(ev('moveLog.length'), 0);
+    eq(ev('coachMarks.filter(Boolean).length'), 0);
+    eq(ev('board[60] && board[60].t'), 'P');
   });
 
   console.log(results.join('\n'));

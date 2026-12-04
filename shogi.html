@@ -108,7 +108,8 @@ button.danger{background:linear-gradient(180deg,#ff9d8f,#e86a58);border-color:#c
 .kifu .no{opacity:.5;min-width:22px;text-align:right}
 .kifu .mv{font-weight:700}
 .hint{font-size:12px;opacity:.72;line-height:1.6}
-.hintOut{margin-top:10px;font-size:13px;line-height:1.55;color:#9fb4c7;min-height:1.5em;word-break:break-all}
+.coachBox{width:0;min-width:100%;padding:0 4px}
+.hintOut{margin-top:6px;font-size:13px;line-height:1.55;color:#9fb4c7;min-height:1.5em;word-break:break-all}
 .hintOut.busy{color:#e6b95a}
 .hintOut.msg{color:#7ec8ff;font-weight:700}
 .hintOut.fail{color:#ff9d8f}
@@ -150,6 +151,8 @@ button[disabled]{opacity:.5;cursor:default}
 .dialog .row{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
 .dialog .row button{min-width:110px;min-height:48px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+/* on short desktop windows shrink the board a little so the coach messages under it stay on screen */
+@media (min-width:761px){.boardArea{width:min(520px,max(400px,calc(100vh - 320px)))}}
 @media (max-width:760px){
   .main{flex-direction:column;align-items:center}
   .panel{width:min(94vw,520px)}
@@ -172,6 +175,10 @@ button[disabled]{opacity:.5;cursor:default}
       <div class="hand top" id="hand1" role="group" aria-label="相手の持ち駒"><span class="lbl">相手の駒</span></div>
       <div class="board" id="board" role="grid" aria-label="将棋盤（縦9段、横9路）" aria-rowcount="9" aria-colcount="9"><svg class="arrow" id="arrow" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" focusable="false"></svg></div>
       <div class="hand bottom" id="hand0" role="group" aria-label="あなたの持ち駒"><span class="lbl">あなたの持ち駒</span></div>
+      <div class="coachBox">
+        <div id="hintOut" class="hintOut" role="status" aria-live="polite"></div>
+        <div id="coachOut" class="coachOut" role="status" aria-live="polite"></div>
+      </div>
     </div>
     <div class="panel">
       <div class="card">
@@ -200,8 +207,6 @@ button[disabled]{opacity:.5;cursor:default}
           <button id="btnSound" aria-pressed="true" aria-label="効果音">🔊</button>
         </div>
         <label class="coachLbl"><input type="checkbox" id="coach"> 指南モード（おすすめ手と、指した手の評価）</label>
-        <div id="hintOut" class="hintOut" role="status" aria-live="polite"></div>
-        <div id="coachOut" class="coachOut" role="status" aria-live="polite"></div>
       </div>
       <div class="card">
         <h2>局面の形勢</h2>
@@ -219,7 +224,7 @@ button[disabled]{opacity:.5;cursor:default}
         <div class="kifu" id="kifu" role="log" aria-label="棋譜"></div>
       </div>
       <div class="card hint">
-        まず駒（または持ち駒）をタップして選び、次に移動先のマスをタップします。相手はAIです。成り・不成はダイアログで選べます。玉が敵陣に入り条件（敵陣に10枚以上・28点以上、27点法）を満たすと「入玉宣言」で勝てます。「ヒント」ボタン（またはHキー）で次の一手の提案を表示します。難易度は5段階です。対局は自動保存され、開き直したときに続きから再開できます。
+        まず駒（または持ち駒）をタップして選び、次に移動先のマスをタップします。相手はAIです。成り・不成はダイアログで選べます。玉が敵陣に入り条件（敵陣に10枚以上・28点以上、27点法）を満たすと「入玉宣言」で勝てます。「ヒント」ボタン（またはHキー）で次の一手の提案を表示します。「指南モード」ではおすすめ手と評価が盤の下に出ます。難易度は7段階です。対局は自動保存され、開き直したときに続きから再開できます。
       </div>
     </div>
   </main>

@@ -486,6 +486,14 @@ const waitFor = async (cond, ms = 10000) => {
     eq(bad, [0, true]);
   });
 
+  await test('coach messages sit directly under the board, and the help text matches the level list', async ({ $, w }) => {
+    // on narrow screens the side panel is far below the board, so the messages must not live there
+    eq($('hintOut').closest('.boardArea') !== null, true);
+    eq($('coachOut').closest('.boardArea') !== null, true);
+    eq($('hand0').nextElementSibling.contains($('hintOut')), true);
+    eq(w.document.querySelector('.card.hint').textContent.includes('難易度は' + $('level').options.length + '段階'), true);
+  });
+
   console.log(results.join('\n'));
   console.log(failed ? '\n' + failed + ' test(s) failed' : '\nall UI tests passed');
   process.exit(failed ? 1 : 0);

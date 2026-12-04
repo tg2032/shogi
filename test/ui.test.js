@@ -458,8 +458,13 @@ const waitFor = async (cond, ms = 10000) => {
     eq(reason([...kings], ['R'], [-1, at(5, 0), 'R']), '王手をかけます');
     // escape: our silver is attacked by a pawn and steps away
     eq(reason([...kings, [5, 4, 'S', 0], [4, 4, 'P', 1]], [], [at(5, 4), at(6, 5)]), '狙われているSを逃がします'.replace('S', '銀'));
-    // defence: a gold drop behind an attacked, undefended silver
-    eq(reason([...kings, [5, 4, 'S', 0], [4, 4, 'P', 1]], ['G'], [-1, at(6, 4), 'G']), '狙われている銀を守ります');
+    // defence: a gold drop behind a silver that a rook is about to win
+    eq(reason([...kings, [5, 4, 'S', 0], [2, 4, 'R', 1]], ['G'], [-1, at(6, 4), 'G']), '狙われている銀を守ります');
+    // a recapture does not save a silver from a pawn, so no such claim
+    eq(reason([...kings, [5, 4, 'S', 0], [4, 4, 'P', 1]], ['G'], [-1, at(6, 4), 'G']), '');
+    // the only attacker is pinned to its king by our lance, so the silver is not in danger and nothing "escapes"
+    eq(reason([[8, 8, 'K', 0], [0, 2, 'K', 1], [5, 4, 'S', 0], [4, 2, 'G', 1], [7, 2, 'L', 0], [5, 1, 'P', 0]], [], [at(5, 1), at(4, 1)]), '');
+    eq(reason([[8, 8, 'K', 0], [0, 2, 'K', 1], [5, 3, 'S', 0], [4, 2, 'G', 1], [7, 2, 'L', 0]], [], [at(5, 3), at(6, 4)]), '');
     // a quiet threat on an undefended gold
     eq(reason([...kings, [2, 2, 'G', 1]], ['L'], [-1, at(6, 2), 'L']), '次に７三の金を取る狙いです');
     // getting out of check

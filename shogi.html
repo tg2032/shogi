@@ -1589,16 +1589,32 @@ function moveTags(m){
 }
 function isMajor(p){return p.t!=='K'&&(p.t!=='P'||p.pr);}  // anything but the king and an unpromoted pawn
 function capturesFrom(i){return genLegal('cap').filter(x=>x.f===i&&board[x.t]);}
+function inDanger(i){
+  // True if the piece on i would be lost or traded for less: the other side can legally take it, and either the
+  // taker is worth less or there is no legal recapture. Pinned pieces count neither as attackers nor as defenders.
+  const owner=board[i].o,value=pval(board[i]),keep=turn;
+  turn=owner^1;
+  try{
+    for(const x of genLegal('cap').filter(x=>x.t===i)){
+      if(board[x.f].t!=='K'&&pval(board[x.f])<value)return true;
+      const info=applyMove(x);
+      let back;
+      try{back=genLegal('cap').some(y=>y.t===i);}finally{revertMove(x,info);}
+      if(!back)return true;
+    }
+    return false;
+  }finally{turn=keep;}
+}
 function moveReason(m){
   // One sentence of verifiable facts about a recommended move for the side to move; '' rather than a guess at its purpose.
   const side=turn,opp=side^1;
   const checked=inCheck(side);
   const before=m.d?[]:capturesFrom(m.f).map(x=>x.t);
-  const fled=!m.d&&isMajor(board[m.f])&&isAttacked(m.f,opp)?dispName(board[m.f]):'';
+  const fled=!m.d&&isMajor(board[m.f])&&inDanger(m.f)?dispName(board[m.f]):'';
   const loose=[];
   for(let i=0;i<81;i++){
     const p=board[i];
-    if(p&&p.o===side&&i!==m.f&&isMajor(p)&&isAttacked(i,opp)&&!isAttacked(i,side))loose.push(i);
+    if(p&&p.o===side&&i!==m.f&&isMajor(p)&&inDanger(i))loose.push(i);
   }
   const info=applyMove(m);
   try{
@@ -1625,8 +1641,8 @@ function moveReason(m){
     if(targets.length>=2)return names.join('と')+'の両取りです';
     if(cap&&safe)return dispName(cap)+'を、取り返される心配なく取れます';
     if(cap&&pval(cap)>pval(moved))return '取り返されても、価値の高い'+dispName(cap)+'を取れるので得です';
-    if(fled&&safe)return '狙われている'+fled+'を逃がします';
-    const saved=loose.find(i=>board[i]&&board[i].o===side&&(!isAttacked(i,opp)||isAttacked(i,side)));
+    if(fled&&!inDanger(m.t))return '狙われている'+fled+'を逃がします';
+    const saved=loose.find(i=>board[i]&&board[i].o===side&&!inDanger(i));
     if(saved!==undefined)return '狙われている'+dispName(board[saved])+'を守ります';
     if(targets.length)return '次に'+sqName(targets[0])+'の'+names[0]+'を取る狙いです';
     if(check)return '王手をかけます';
